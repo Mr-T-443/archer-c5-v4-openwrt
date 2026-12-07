@@ -1,0 +1,101 @@
+#!/bin/sh
+# First-boot configuration for TP-Link Archer C5 v4 Dumb AP + 5-Port Switch
+
+# System identity, RAM-only log ring buffer, timezone
+uci set system.@system[0].hostname='archer-c5'
+uci set system.@system[0].log_size='64'
+uci set system.@system[0].zonename='Asia/Kolkata'
+uci set system.@system[0].timezone='IST-5:30'
+uci set system.@system[0].zram_comp_algo='lzo-rle'
+uci commit system
+
+# Merge all 5 RTL8367S Gigabit ports (0..4) into switch1 VLAN 1 on eth0.1
+uci -q delete network.wan
+uci -q delete network.wan6
+
+# Remove VLAN 2 on switch1 and unify ports 0 1 2 3 4 + CPU 7t onto VLAN 1
+idx=0
+while uci -q get "network.@switch_vlan[$idx]" >/dev/null; do
+	sw=$(uci -q get "network.@switch_vlan[$idx].device")
+	vlan=$(uci -q get "network.@switch_vlan[$idx].vlan")
+	if [ "$sw" = "switch1" ] && [ "$vlan" = "1" ]; then
+		uci set "network.@switch_vlan[$idx].ports=0 1 2 3 4 7t"
+	elif [ "$sw" = "switch1" ] && [ "$vlan" = "2" ]; then
+		uci delete "network.@switch_vlan[$idx]"
+		continue
+	fi
+	idx=$((idx + 1))
+done
+
+# Ensure br-lan passes IPv6 RA and mDNS multicast cleanly, and pin deterministic MAC
+# (this unit's mtd5..mtd8 are blank 0xFF, so eth0 would otherwise get a random MAC every boot)
+FIXED_MAC='02:c5:04:13:09:69'
+has_eth0_dev=0
+idx=0
+while uci -q get "network.@device[$idx]" >/dev/null; do
+	name=$(uci -q get "network.@device[$idx].name")
+	if [ "$name" = "br-lan" ]; then
+		uci set "network.@device[$idx].igmp_snooping=0"
+		uci set "network.@device[$idx].macaddr=$FIXED_MAC"
+	elif [ "$name" = "eth0" ]; then
+		uci set "network.@device[$idx].macaddr=$FIXED_MAC"
+		has_eth0_dev=1
+	elif [ "$name" = "eth0.2" ]; then
+		uci delete "network.@device[$idx]"
+		continue
+	fi
+	idx=$((idx + 1))
+done
+if [ "$has_eth0_dev" -eq 0 ]; then
+	uci add network device >/dev/null
+	uci set network.@device[-1].name='eth0'
+	uci set network.@device[-1].macaddr="$FIXED_MAC"
+fi
+
+# Automatic IPv4 (DHCP client) + native IPv6 (SLAAC/DHCPv6 client) on br-lan
+uci -q delete network.lan.ipaddr
+uci -q delete network.lan.netmask
+uci -q delete network.lan.ip6assign
+uci set network.lan.proto='dhcp'
+uci set network.lan.hostname='archer-c5'
+
+uci set network.lan6=interface
+uci set network.lan6.proto='dhcpv6'
+uci set network.lan6.device='@lan'
+uci set network.lan6.reqaddress='try'
+uci set network.lan6.reqprefix='no'
+uci commit network
+
+# umdns: disable ujail (procd-ujail stripped) and bind to lan
+if uci -q get umdns.@umdns[0] >/dev/null; then
+	uci set umdns.@umdns[0].jail='0'
+	uci -q delete umdns.@umdns[0].network
+	uci add_list umdns.@umdns[0].network='lan'
+	uci commit umdns
+fi
+
+# Wireless regional defaults (country IN, disable 802.11b legacy rates on 2.4 GHz)
+for radio in radio0 radio1; do
+	if uci -q get "wireless.$radio" >/dev/null; then
+		uci set "wireless.$radio.country=IN"
+		band=$(uci -q get "wireless.$radio.band")
+		[ "$band" = "2g" ] && uci set "wireless.$radio.legacy_rates=0"
+	fi
+done
+uci commit wireless
+
+# ksmbd defaults (LAN-only, bound to br-lan)
+if uci -q get ksmbd.@globals[0] >/dev/null; then
+	uci set ksmbd.@globals[0].name='archer-c5'
+	uci set ksmbd.@globals[0].description='Archer C5 v4 Share'
+	uci set ksmbd.@globals[0].interface='lan'
+	uci commit ksmbd
+fi
+
+# Keep hd-idle disabled by default until an external spinning HDD is attached
+if uci -q get hd-idle.@hd-idle[0] >/dev/null; then
+	uci set hd-idle.@hd-idle[0].enabled='0'
+	uci commit hd-idle
+fi
+
+exit 0

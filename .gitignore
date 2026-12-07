@@ -1,0 +1,21 @@
+# OpenWrt full build tree (cloned/managed by rebuild.sh)
+openwrt/
+
+# Local build logs & monitoring artifacts
+build.log
+build-*.log
+logs/
+agy-monitor-prompt.md
+agy-monitor-run.sh
+monitor-status.md
+
+# Proprietary/device-specific raw bootloader dump (keep backed up locally/offline)
+backup-mtd0-uboot.bin
+
+# Temporary staging & editor files
+*.tmp
+*.swp
+*~
+.DS_Store
+__pycache__/
+*.pyc

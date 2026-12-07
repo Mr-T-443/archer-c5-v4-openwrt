@@ -1,0 +1,75 @@
+#!/bin/sh /etc/rc.common
+# Lightweight per-SSID and per-VLAN-port speed limiter using tc TBF + IFB
+
+START=95
+STOP=10
+
+IFB_IDX=0
+
+calc_burst() {
+	local kbit="$1"
+	local b=$((kbit / 8))
+	[ "$b" -lt 16 ] && b=16
+	[ "$b" -gt 128 ] && b=128
+	echo "${b}kb"
+}
+
+clear_iface() {
+	local iface="$1"
+	local ifb="$2"
+	tc qdisc del dev "$iface" root 2>/dev/null || true
+	tc qdisc del dev "$iface" ingress 2>/dev/null || true
+	if [ -n "$ifb" ] && ip link show "$ifb" >/dev/null 2>&1; then
+		tc qdisc del dev "$ifb" root 2>/dev/null || true
+		ip link set "$ifb" down 2>/dev/null || true
+		ip link del "$ifb" 2>/dev/null || true
+	fi
+}
+
+apply_limit() {
+	local cfg="$1"
+	local enabled iface down_kbit up_kbit ifb burst
+
+	config_get_bool enabled "$cfg" enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get iface "$cfg" iface
+	config_get down_kbit "$cfg" down_kbit 0
+	config_get up_kbit "$cfg" up_kbit 0
+	[ -n "$iface" ] || return 0
+	ip link show "$iface" >/dev/null 2>&1 || return 0
+
+	ifb=$(printf 'ifb_%s' "$cfg" | cut -c1-15)
+	clear_iface "$iface" "$ifb"
+
+	if [ "$down_kbit" -gt 0 ]; then
+		burst=$(calc_burst "$down_kbit")
+		tc qdisc replace dev "$iface" root tbf rate "${down_kbit}kbit" burst "$burst" latency 50ms
+	fi
+
+	if [ "$up_kbit" -gt 0 ]; then
+		burst=$(calc_burst "$up_kbit")
+		ip link add "$ifb" type ifb 2>/dev/null || true
+		ip link set "$ifb" up
+		tc qdisc replace dev "$iface" handle ffff: ingress
+		tc filter replace dev "$iface" parent ffff: protocol all u32 match u32 0 0 action mirred egress redirect dev "$ifb"
+		tc qdisc replace dev "$ifb" root tbf rate "${up_kbit}kbit" burst "$burst" latency 50ms
+	fi
+}
+
+clear_limit() {
+	local cfg="$1"
+	local iface
+	config_get iface "$cfg" iface
+	[ -n "$iface" ] && clear_iface "$iface" "$(printf 'ifb_%s' "$cfg" | cut -c1-15)"
+}
+
+start() {
+	config_load port_ssid_limit
+	config_foreach apply_limit limit
+}
+
+stop() {
+	config_load port_ssid_limit
+	config_foreach clear_limit limit
+}
