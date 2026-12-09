@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Live health & regression check for TP-Link Archer C5 v4 running OpenWrt 25.12.6
-# Usage: ./scripts/verify-router.sh [root@archer-c5.local | root@192.168.5.154]
+# Live health & regression check for TP-Link Archer C5 v4 Wired-Only Gigabit Switch + Bare USB Serial
+# Usage: ./scripts/verify-router.sh [root@archer-c5.local | root@<IP>]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../versions.sh
@@ -16,31 +16,35 @@ getent hosts archer-c5.local || echo "WARN: archer-c5.local did not resolve via 
 echo "==> Running live verification on $TARGET_SSH..."
 ssh -o ConnectTimeout=8 "$TARGET_SSH" "
 set -e
-echo '--- SYSTEM ---'
+echo \"--- SYSTEM ---\"
 cat /proc/sys/kernel/hostname
 uname -a
-cat /etc/openwrt_release | grep -E 'DISTRIB_(RELEASE|REVISION|TARGET)'
+cat /etc/openwrt_release | grep -E \"DISTRIB_(RELEASE|REVISION|TARGET)\"
 
-echo '--- STORAGE & SWAP ---'
+echo \"--- STORAGE & RAM (NO SWAP) ---\"
 df -h / /overlay /tmp
 free -m
-cat /proc/swaps
 
-echo '--- SWITCH (RTL8367S VLAN 1) ---'
+echo \"--- SWITCH (RTL8367S VLAN 1: 0 1 2 3 4 7t) ---\"
 swconfig dev switch1 vlan 1 show
-swconfig dev switch1 show | grep -E '^\s*link:' || true
+swconfig dev switch1 show | grep -E \"^[[:space:]]*link:\" || true
 
-echo '--- NETWORKING (IPv4 + IPv6 + INTERNET) ---'
-ip -br addr show br-lan
+echo \"--- NETWORKING (DIRECT eth0.1 IPv4 + IPv6 + INTERNET) ---\"
+ip -o addr show dev eth0.1 2>/dev/null || ip -o addr show dev br-lan
 ping -c 2 -W 3 1.1.1.1
 
-echo '--- WI-FI (2.4 GHz HT20 + 5 GHz VHT80) ---'
-iw dev
+echo \"--- USB CONTROLLERS & SERIAL KMODS (Pi Pico / ACM / UART) ---\"
+lsmod | grep -E \"ehci|ohci|usbcore|cdc_acm|usbserial|cp210x|ch341|ftdi_sio\" || true
+ls -l /dev/ttyACM* /dev/ttyUSB* 2>/dev/null || echo \"(no USB serial device currently attached)\"
 
-echo '--- DAEMONS (MUST BE RUNNING: dropbear, umdns, ksmbd; ABSENT: dnsmasq, firewall, odhcpd) ---'
-ps | grep -E 'dropbear|umdns|ksmbd|hostapd|dnsmasq|odhcpd|uhttpd' | grep -v grep || true
+echo \"--- LEDS & APK ---\"
+ls /sys/class/leds/
+apk --version
 
-echo '--- MTD INTEGRITY (mtd6 rom & mtd8 radio) ---'
+echo \"--- DAEMONS (RUNNING: dropbear, umdns; ABSENT: hostapd, ksmbd, dnsmasq, firewall, odhcpd, uhttpd) ---\"
+ps | grep -E \"dropbear|umdns|hostapd|wpa_supplicant|ksmbd|dnsmasq|odhcpd|uhttpd\" | grep -v grep || true
+
+echo \"--- MTD INTEGRITY (mtd6 rom & mtd8 radio) ---\"
 sha256sum /dev/mtd6 /dev/mtd8
 "
 

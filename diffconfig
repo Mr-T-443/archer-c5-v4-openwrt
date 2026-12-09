@@ -1,26 +1,26 @@
 # TP-Link Archer C5 v4 (MT7620A, 8 MB Flash / 64 MB RAM)
-# OpenWrt v25.12.6 — Ultra-Lean Dumb AP + Gigabit Switch + HDD/Extroot + ksmbd + tc TBF
+# OpenWrt v25.12.x — Ultra-Lean Wired-Only 5-Port Gigabit Switch + Bare USB Serial + apk
 
 CONFIG_TARGET_ramips=y
 CONFIG_TARGET_ramips_mt7620=y
 CONFIG_TARGET_ramips_mt7620_DEVICE_tplink_archer-c5-v4=y
 
-# Build & Compiler Optimizations
+# Build & Compiler Optimizations (Performance-focused with ~4 MiB free flash)
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 CONFIG_TARGET_OPTIONS=y
-CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mno-branch-likely -mips32r2 -mtune=24kc -fno-caller-saves -fomit-frame-pointer"
-CONFIG_USE_MIPS16=y
+CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -mno-branch-likely -mips32r2 -mtune=24kc -fno-caller-saves -fomit-frame-pointer"
+# CONFIG_USE_MIPS16 is not set
 CONFIG_USE_GC_SECTIONS=y
 CONFIG_USE_SSTRIP=y
 CONFIG_SSTRIP_DISCARD_TRAILING_ZEROES=y
 CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024
 
-# Kernel Size Optimization & Stripping (64 MB RAM / 8 MB Flash)
-# CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE is not set
-CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE=y
+# Kernel Performance & Stripping (No Swap, No Debug Bloat)
+CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y
+# CONFIG_KERNEL_CC_OPTIMIZE_FOR_SIZE is not set
 CONFIG_STRIP_KERNEL_EXPORTS=y
-CONFIG_KERNEL_SWAP=y
+# CONFIG_KERNEL_SWAP is not set
 # CONFIG_KERNEL_DEBUG_FS is not set
 # CONFIG_KERNEL_KALLSYMS is not set
 # CONFIG_KERNEL_DEBUG_INFO is not set
@@ -32,7 +32,26 @@ CONFIG_KERNEL_SWAP=y
 # CONFIG_KERNEL_CGROUPS is not set
 # CONFIG_KERNEL_NAMESPACES is not set
 
-# Strip Router, Firewall, PPPoE, LuCI, Jail & USB 1.1 Bloat
+# Strip All Wi-Fi Stack (Wired-Only Switch)
+# CONFIG_PACKAGE_kmod-mt76x2 is not set
+# CONFIG_PACKAGE_kmod-mt76x2-common is not set
+# CONFIG_PACKAGE_kmod-mt76x02-common is not set
+# CONFIG_PACKAGE_kmod-mt76-core is not set
+# CONFIG_PACKAGE_kmod-rt2800-soc is not set
+# CONFIG_PACKAGE_kmod-rt2800-mmio is not set
+# CONFIG_PACKAGE_kmod-rt2800-lib is not set
+# CONFIG_PACKAGE_kmod-rt2x00-mmio is not set
+# CONFIG_PACKAGE_kmod-rt2x00-lib is not set
+# CONFIG_PACKAGE_kmod-mac80211 is not set
+# CONFIG_PACKAGE_kmod-cfg80211 is not set
+# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+# CONFIG_PACKAGE_hostapd-common is not set
+# CONFIG_PACKAGE_iw is not set
+# CONFIG_PACKAGE_wifi-scripts is not set
+# CONFIG_PACKAGE_wireless-regdb is not set
+# CONFIG_PACKAGE_ucode-mod-nl80211 is not set
+
+# Strip Router, Firewall, LuCI, PPPoE, Jail, QoS, NAS, Storage, ZRAM & Swap
 # CONFIG_PACKAGE_luci is not set
 # CONFIG_PACKAGE_luci-ssl is not set
 # CONFIG_PACKAGE_luci-app-attendedsysupgrade is not set
@@ -52,11 +71,25 @@ CONFIG_KERNEL_SWAP=y
 # CONFIG_PACKAGE_ppp-mod-pppoe is not set
 # CONFIG_PACKAGE_procd-ujail is not set
 # CONFIG_PACKAGE_procd-seccomp is not set
-# CONFIG_PACKAGE_kmod-usb-ohci is not set
 # CONFIG_PACKAGE_kmod-usb-ledtrig-usbport is not set
+# CONFIG_PACKAGE_tc-tiny is not set
+# CONFIG_PACKAGE_ip-tiny is not set
+# CONFIG_PACKAGE_kmod-sched-core is not set
+# CONFIG_PACKAGE_kmod-ifb is not set
+# CONFIG_PACKAGE_ksmbd-server is not set
+# CONFIG_PACKAGE_kmod-fs-ksmbd is not set
 # CONFIG_PACKAGE_wsdd2 is not set
+# CONFIG_PACKAGE_openssh-sftp-server is not set
+# CONFIG_PACKAGE_kmod-usb-storage is not set
+# CONFIG_PACKAGE_kmod-fs-ext4 is not set
+# CONFIG_PACKAGE_e2fsprogs is not set
+# CONFIG_PACKAGE_block-mount is not set
+# CONFIG_PACKAGE_hd-idle is not set
+# CONFIG_PACKAGE_swap-utils is not set
+# CONFIG_PACKAGE_zram-swap is not set
+# CONFIG_PACKAGE_kmod-zram is not set
 
-# Core System, Native IPv6 Client, mDNS & Extroot apk
+# Core System, Recovery, LEDs, Reset Button, Native IPv6 Client & mDNS
 CONFIG_PACKAGE_base-files=y
 CONFIG_PACKAGE_dropbear=y
 CONFIG_PACKAGE_fstools=y
@@ -70,34 +103,21 @@ CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
 CONFIG_PACKAGE_kmod-leds-gpio=y
 CONFIG_PACKAGE_odhcp6c=y
 CONFIG_PACKAGE_umdns=y
+
+# Runtime apk Package Manager (for userspace tools like picocom/socat/ser2net)
 CONFIG_PACKAGE_apk-mbedtls=y
 CONFIG_PACKAGE_ca-bundle=y
 CONFIG_PACKAGE_libustream-mbedtls=y
 CONFIG_PACKAGE_uclient-fetch=y
 
-# Gigabit Switch & Dual-Band Wi-Fi
+# 5-Port Hardware Gigabit Switch (RTL8367S)
 CONFIG_PACKAGE_swconfig=y
 CONFIG_PACKAGE_kmod-switch-rtl8367b=y
-CONFIG_PACKAGE_kmod-rt2800-soc=y
-CONFIG_PACKAGE_kmod-mt76x2=y
-CONFIG_PACKAGE_wpad-basic-mbedtls=y
 
-# Per-SSID & Per-Port Speed Limiting (Option A: tc TBF + IFB)
-CONFIG_PACKAGE_tc-tiny=y
-CONFIG_PACKAGE_ip-tiny=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-ifb=y
-
-# USB 2.0 External HDD/SSD, EXT4, Extroot, Swap & Spindown
+# Bare USB Core + USB Serial (Pi Pico CDC-ACM + CP210x/CH341/FTDI UART; no storage/tethering)
 CONFIG_PACKAGE_kmod-usb2=y
-CONFIG_PACKAGE_kmod-usb-storage=y
-CONFIG_PACKAGE_block-mount=y
-CONFIG_PACKAGE_kmod-fs-ext4=y
-CONFIG_PACKAGE_e2fsprogs=y
-CONFIG_PACKAGE_swap-utils=y
-CONFIG_PACKAGE_zram-swap=y
-CONFIG_PACKAGE_hd-idle=y
-
-# Lightweight File Sharing
-CONFIG_PACKAGE_ksmbd-server=y
-CONFIG_PACKAGE_openssh-sftp-server=y
+CONFIG_PACKAGE_kmod-usb-ohci=y
+CONFIG_PACKAGE_kmod-usb-acm=y
+CONFIG_PACKAGE_kmod-usb-serial-cp210x=y
+CONFIG_PACKAGE_kmod-usb-serial-ch341=y
+CONFIG_PACKAGE_kmod-usb-serial-ftdi=y

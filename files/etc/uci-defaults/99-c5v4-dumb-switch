@@ -1,0 +1,73 @@
+#!/bin/sh
+# First-boot configuration for TP-Link Archer C5 v4 Wired-Only 5-Port Gigabit Switch + Bare USB Serial
+
+# System identity, RAM-only log ring buffer, timezone (no ZRAM/swap)
+uci set system.@system[0].hostname=archer-c5
+uci set system.@system[0].log_size=64
+uci set system.@system[0].zonename=Asia/Kolkata
+uci set system.@system[0].timezone=IST-5:30
+uci -q delete system.@system[0].zram_comp_algo
+uci commit system
+
+# Merge all 5 RTL8367S Gigabit ports (0..4) into switch1 VLAN 1 on eth0.1
+uci -q delete network.wan
+uci -q delete network.wan6
+
+idx=0
+while uci -q get "network.@switch_vlan[$idx]" >/dev/null; do
+	sw=$(uci -q get "network.@switch_vlan[$idx].device")
+	vlan=$(uci -q get "network.@switch_vlan[$idx].vlan")
+	if [ "$sw" = "switch1" ] && [ "$vlan" = "1" ]; then
+		uci set "network.@switch_vlan[$idx].ports=0 1 2 3 4 7t"
+	elif [ "$sw" = "switch1" ] && [ "$vlan" = "2" ]; then
+		uci delete "network.@switch_vlan[$idx]"
+		continue
+	fi
+	idx=$((idx + 1))
+done
+
+# Drop unnecessary br-lan software bridge & eth0.2; pin deterministic MAC on eth0
+FIXED_MAC=02:c5:04:13:09:69
+has_eth0_dev=0
+idx=0
+while uci -q get "network.@device[$idx]" >/dev/null; do
+	name=$(uci -q get "network.@device[$idx].name")
+	if [ "$name" = "br-lan" ] || [ "$name" = "eth0.2" ]; then
+		uci delete "network.@device[$idx]"
+		continue
+	elif [ "$name" = "eth0" ]; then
+		uci set "network.@device[$idx].macaddr=$FIXED_MAC"
+		has_eth0_dev=1
+	fi
+	idx=$((idx + 1))
+done
+if [ "$has_eth0_dev" -eq 0 ]; then
+	uci add network device >/dev/null
+	uci set network.@device[-1].name=eth0
+	uci set network.@device[-1].macaddr="$FIXED_MAC"
+fi
+
+# Direct L3 management on eth0.1 (DHCPv4 + SLAAC/DHCPv6); zero bridge overhead
+uci -q delete network.lan.ipaddr
+uci -q delete network.lan.netmask
+uci -q delete network.lan.ip6assign
+uci set network.lan.device=eth0.1
+uci set network.lan.proto=dhcp
+uci set network.lan.hostname=archer-c5
+
+uci set network.lan6=interface
+uci set network.lan6.proto=dhcpv6
+uci set network.lan6.device=@lan
+uci set network.lan6.reqaddress=try
+uci set network.lan6.reqprefix=no
+uci commit network
+
+# umdns: disable ujail (procd-ujail stripped) and bind to lan (eth0.1)
+if uci -q get umdns.@umdns[0] >/dev/null; then
+	uci set umdns.@umdns[0].jail=0
+	uci -q delete umdns.@umdns[0].network
+	uci add_list umdns.@umdns[0].network=lan
+	uci commit umdns
+fi
+
+exit 0

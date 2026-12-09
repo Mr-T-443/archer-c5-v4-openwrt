@@ -2,25 +2,21 @@
 set -euo pipefail
 
 # Post-build artifact & SquashFS verification for TP-Link Archer C5 v4 (ramips/mt7620)
+# Profile: Wired-Only 5-Port Gigabit Switch + Bare USB Serial (Pi Pico / ACM / UART) + apk
 # Usage:
-#   ./scripts/verify-artifacts.sh [--strict] [--no-mt76x2] [openwrt_dir]
+#   ./scripts/verify-artifacts.sh [--strict] [openwrt_dir]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../versions.sh
 source "$ROOT_DIR/versions.sh"
 
 STRICT=0
-NO_MT76X2=0
 OWRT_DIR="$ROOT_DIR/openwrt"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --strict)
       STRICT=1
-      shift
-      ;;
-    --no-mt76x2)
-      NO_MT76X2=1
       shift
       ;;
     *)
@@ -78,21 +74,24 @@ fi
 echo "=== 2. Manifest Package Invariants ==="
 REQUIRED_PKGS=(
   base-files dropbear fstools mtd netifd uci logd odhcp6c umdns
-  swconfig kmod-switch-rtl8367b kmod-rt2800-soc wpad-basic-mbedtls
-  tc-tiny ip-tiny kmod-sched-core kmod-ifb
-  kmod-usb2 kmod-usb-storage block-mount kmod-fs-ext4 e2fsprogs swap-utils zram-swap hd-idle
-  ksmbd-server kmod-fs-ksmbd openssh-sftp-server
+  swconfig kmod-switch-rtl8367b kmod-leds-gpio kmod-gpio-button-hotplug
+  kmod-usb2 kmod-usb-ohci kmod-usb-acm
+  kmod-usb-serial-cp210x kmod-usb-serial-ch341 kmod-usb-serial-ftdi
   apk-mbedtls ca-bundle uclient-fetch
 )
-if [[ "$NO_MT76X2" -eq 0 ]]; then
-  REQUIRED_PKGS+=(kmod-mt76x2)
-fi
 
 for pkg in "${REQUIRED_PKGS[@]}"; do
   grep -qE "^${pkg} - " "$MANIFEST" || { echo "FAIL: Required package missing from manifest: $pkg" >&2; exit 1; }
 done
 
-FORBIDDEN_PKGS=(wsdd2 luci uhttpd rpcd firewall4 nftables dnsmasq odhcpd-ipv6only ppp)
+FORBIDDEN_PKGS=(
+  kmod-mt76x2 kmod-rt2800-soc kmod-mac80211 kmod-cfg80211 wpad-basic-mbedtls hostapd-common iw wifi-scripts
+  ksmbd-server kmod-fs-ksmbd openssh-sftp-server wsdd2
+  tc-tiny ip-tiny kmod-sched-core kmod-ifb
+  kmod-usb-storage kmod-fs-ext4 e2fsprogs block-mount hd-idle
+  zram-swap kmod-zram swap-utils
+  luci uhttpd rpcd firewall4 nftables dnsmasq odhcpd-ipv6only ppp
+)
 for pkg in "${FORBIDDEN_PKGS[@]}"; do
   if grep -qE "^${pkg} - " "$MANIFEST"; then
     echo "FAIL: Stripped/forbidden package present in manifest: $pkg" >&2
@@ -101,39 +100,42 @@ for pkg in "${FORBIDDEN_PKGS[@]}"; do
 done
 echo "  [PASS] Manifest verified ($(wc -l < "$MANIFEST") packages, all required present, zero forbidden)"
 
-echo "=== 3. Kernel/Hostapd .config Invariants ==="
+echo "=== 3. Kernel Performance & Stripped .config Invariants ==="
 if [[ -f "$OWRT_DIR/.config" ]]; then
-  if [[ "$NO_MT76X2" -eq 0 ]]; then
-    grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' "$OWRT_DIR/.config" || { echo "FAIL: kmod-mt76x2 not enabled in .config" >&2; exit 1; }
-    grep -q '^CONFIG_DRIVER_11AC_SUPPORT=y$' "$OWRT_DIR/.config" || { echo "FAIL: DRIVER_11AC_SUPPORT not enabled in .config (VHT80 broken)" >&2; exit 1; }
+  grep -q "^CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y$" "$OWRT_DIR/.config" || {
+    echo "FAIL: CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE not enabled" >&2; exit 1;
+  }
+  if grep -q "^CONFIG_KERNEL_SWAP=y$" "$OWRT_DIR/.config"; then
+    echo "FAIL: CONFIG_KERNEL_SWAP should be disabled" >&2; exit 1;
   fi
-  echo "  [PASS] .config 802.11ac VHT80 & driver flags verified"
+  echo "  [PASS] .config -O2 kernel performance & no-swap flags verified"
 fi
 
-echo "=== 4. Baked-In Overlay & Kernel Modules in root.squashfs ==="
+echo "=== 4. Baked-In Overlay & USB Serial Kernel Modules in root.squashfs ==="
 if [[ -f "$ROOT_SQFS" ]] && command -v unsquashfs >/dev/null 2>&1; then
   SQ_LIST_FILE="$(mktemp)"
-  trap 'rm -f "$SQ_LIST_FILE"' EXIT
+  trap "rm -f \"$SQ_LIST_FILE\"" EXIT
   unsquashfs -ll "$ROOT_SQFS" > "$SQ_LIST_FILE"
+
   for f in \
-    etc/uci-defaults/99-c5v4-dumb-ap \
-    etc/sysctl.d/99-c5v4.conf \
-    etc/ksmbd/ksmbd.conf.template \
-    etc/init.d/port-ssid-limit \
-    etc/config/port_ssid_limit; do
+    etc/uci-defaults/99-c5v4-dumb-switch \
+    etc/sysctl.d/99-c5v4.conf; do
     grep -qE "squashfs-root/${f}$" "$SQ_LIST_FILE" || { echo "FAIL: Missing overlay file in root.squashfs: $f" >&2; exit 1; }
   done
-  grep -qE '^-rwx.*squashfs-root/etc/init\.d/port-ssid-limit$' "$SQ_LIST_FILE" || {
-    echo "FAIL: /etc/init.d/port-ssid-limit is not executable in root.squashfs" >&2; exit 1;
+  grep -qE "^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-switch$" "$SQ_LIST_FILE" || {
+    echo "FAIL: /etc/uci-defaults/99-c5v4-dumb-switch is not executable in root.squashfs" >&2; exit 1;
   }
-  grep -qE '^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-ap$' "$SQ_LIST_FILE" || {
-    echo "FAIL: /etc/uci-defaults/99-c5v4-dumb-ap is not executable in root.squashfs" >&2; exit 1;
-  }
-  if [[ "$NO_MT76X2" -eq 0 ]]; then
-    grep -qE 'mt76x2e\.ko$' "$SQ_LIST_FILE" || { echo "FAIL: mt76x2e.ko missing in root.squashfs" >&2; exit 1; }
-  fi
-  grep -qE 'rt2800soc\.ko$' "$SQ_LIST_FILE" || { echo "FAIL: rt2800soc.ko missing in root.squashfs" >&2; exit 1; }
-  echo "  [PASS] root.squashfs overlay files, execute bits, and Wi-Fi kmods verified"
+
+  for ko in ehci-platform.ko ohci-platform.ko cdc-acm.ko cp210x.ko ch341.ko ftdi_sio.ko; do
+    grep -qE "${ko}$" "$SQ_LIST_FILE" || { echo "FAIL: Required USB kmod missing in root.squashfs: $ko" >&2; exit 1; }
+  done
+  for bad_ko in mt76x2e.ko rt2800soc.ko ksmbd.ko ext4.ko zram.ko sch_tbf.ko; do
+    if grep -qE "${bad_ko}$" "$SQ_LIST_FILE"; then
+      echo "FAIL: Stripped kmod unexpectedly present in root.squashfs: $bad_ko" >&2
+      exit 1
+    fi
+  done
+  echo "  [PASS] root.squashfs overlay files, execute bits, USB serial kmods & Wi-Fi/NAS/QoS absence verified"
 else
   echo "  [SKIP] root.squashfs or unsquashfs unavailable"
 fi

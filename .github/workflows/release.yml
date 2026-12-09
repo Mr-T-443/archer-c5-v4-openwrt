@@ -228,14 +228,16 @@ jobs:
           INITRAMFS_SHA="$(sha256sum "$STAGE_DIR/${PREFIX}-initramfs-kernel.bin" | awk '{print $1}')"
 
           cat > release-notes.md <<EOF
-          # OpenWrt ${TARGET_TAG} — TP-Link Archer C5 v4 (Ultra-Lean Dumb AP)
+          # OpenWrt ${TARGET_TAG} — TP-Link Archer C5 v4 (Ultra-Lean Wired Switch + Bare USB Serial)
 
           Automated reproducible build from upstream OpenWrt \`${TARGET_TAG}\` (\`${OWRT_REV}\`, commit \`${OWRT_COMMIT}\`, Linux \`${KERNEL_VER}\`) for **TP-Link Archer C5 v4** (\`ramips/mt7620\`, 8 MiB SPI-NOR / 64 MiB RAM).
 
           ## Build Verification Summary
-          - **Packages:** \`${PKG_COUNT}\` (Dumb AP + 5-port RTL8367S Gigabit Switch + Dual-Band 2.4 GHz HT20 / 5 GHz 802.11ac VHT80 + \`ksmbd\` + \`umdns\` + \`tc-tiny\`/\`ifb\` QoS + USB 2.0 Extroot/swap; LuCI/firewall4/dnsmasq/wsdd2 stripped)
+          - **Profile:** Wired-Only 5-Port Hardware Gigabit Switch (\`RTL8367S\`, direct \`eth0.1\`, \`-O2\` kernel & MIPS32r2 userspace) + Bare USB Core & Serial (\`kmod-usb2\`, \`kmod-usb-ohci\`, \`kmod-usb-acm\`, \`cp210x\`, \`ch341\`, \`ftdi\` for Pi Pico/MCU control) + LEDs & Reset Button + \`umdns\` + \`odhcp6c\` + \`apk\`
+          - **Stripped:** All Wi-Fi (\`mt76x2\`/\`rt2800\`/\`wpad\`), ZRAM & kernel swap, \`ksmbd\`/SFTP/USB storage/ext4, \`tc\` QoS/IFB, LuCI, firewall4, dnsmasq, odhcpd, PPPoE
+          - **Packages:** \`${PKG_COUNT}\`
           - **Flash Budget (\`7,995,392\` B partition):** \`sysupgrade.bin\` is **\`${SYSUP_SIZE}\` B** (**\`${MARGIN_KIB}\` KiB** free JFFS2 \`/overlay\` headroom)
-          - **Guardrails Passed:** \`kmod-mt76x2=y\`, \`DRIVER_11AC_SUPPORT=y\` (VHT80), \`wsdd2\` absent, baked-in \`files/\` overlay and \`sha256sums\` verified.
+          - **Guardrails Passed:** \`-O2\` kernel, no swap, zero Wi-Fi/NAS/QoS packages, USB OHCI/EHCI/ACM/UART kmods, baked-in \`files/\` overlay, and \`sha256sums\` verified.
 
           ## Artifacts & SHA-256 Checksums
 
@@ -246,16 +248,17 @@ jobs:
           | \`${PREFIX}-squashfs-tftp-recovery.bin\` | \`${TFTP_SIZE}\` | \`${TFTP_SHA}\` |
           | \`${PREFIX}-initramfs-kernel.bin\` | \`${INITRAMFS_SIZE}\` | \`${INITRAMFS_SHA}\` |
 
-          ## Quick Upgrade Over SSH (Preserves Settings & \`mtd6\`/\`mtd8\` EEPROM)
+          ## Quick Upgrade Over SSH (Use \`scp -O\` Since SFTP Is Stripped)
 
           \`\`\`bash
-          scp ${PREFIX}-squashfs-sysupgrade.bin root@archer-c5.local:/tmp/sysupgrade.bin
+          scp -O ${PREFIX}-squashfs-sysupgrade.bin root@archer-c5.local:/tmp/sysupgrade.bin
           ssh root@archer-c5.local 'sha256sum /tmp/sysupgrade.bin'
           # Verify hash matches: ${SYSUP_SHA}
-          ssh root@archer-c5.local 'sysupgrade -v /tmp/sysupgrade.bin'
+          # Recommended clean reset when migrating from the old Wi-Fi/ksmbd build:
+          ssh root@archer-c5.local 'sysupgrade -v -n /tmp/sysupgrade.bin'
           \`\`\`
 
-          > **Safety Reminder:** Never erase \`mtd0\` (\`u-boot\`) or overwrite \`mtd5..mtd8\` (\`0x7c0000–0x800000\`). \`sysupgrade -v\` only flashes \`mtd1\` (\`0x020000–0x7c0000\`).
+          > **Safety Reminder:** Never erase \`mtd0\` (\`u-boot\`) or overwrite \`mtd5..mtd8\` (\`0x7c0000–0x800000\`). \`sysupgrade\` only flashes \`mtd1\` (\`0x020000–0x7c0000\`).
           EOF
 
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
