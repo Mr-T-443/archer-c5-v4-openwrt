@@ -1,0 +1,322 @@
+name: Build & Publish Stable OpenWrt Release
+
+on:
+  schedule:
+    # Poll upstream OpenWrt tags daily at 03:15 UTC (08:45 IST)
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+    inputs:
+      openwrt_tag:
+        description: "Specific OpenWrt tag to build (e.g. v25.12.6). Leave blank to auto-detect latest stable release."
+        required: false
+        default: ""
+        type: string
+      track_series:
+        description: "Release series to track when openwrt_tag is blank"
+        required: false
+        default: "all-stable"
+        type: choice
+        options:
+          - all-stable
+          - v25.12.*
+      force_rebuild:
+        description: "Rebuild and overwrite assets even if a GitHub Release already exists for this tag"
+        required: false
+        default: false
+        type: boolean
+      clean_cache:
+        description: "Bypass restored ccache (clean compile)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: openwrt-stable-release
+  cancel-in-progress: false
+
+jobs:
+  check-release:
+    name: Check for New Stable OpenWrt Release
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.detect.outputs.tag }}
+      should_build: ${{ steps.detect.outputs.should_build }}
+      release_exists: ${{ steps.detect.outputs.release_exists }}
+    steps:
+      - name: Detect latest stable OpenWrt tag & check existing releases
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.openwrt_tag }}
+          TRACK_SERIES: ${{ inputs.track_series || 'all-stable' }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild || false }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "$INPUT_TAG" ]]; then
+            TARGET_TAG="$INPUT_TAG"
+            if [[ ! "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
+              echo "ERROR: Invalid tag format '$TARGET_TAG' (expected e.g. v25.12.6)" >&2
+              exit 1
+            fi
+          else
+            if [[ "$TRACK_SERIES" == "v25.12.*" ]]; then
+              TAG_GLOB="refs/tags/v25.12.*"
+              TAG_REGEX='^v25\.12\.[0-9]+$'
+            else
+              TAG_GLOB="refs/tags/v*"
+              TAG_REGEX='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            fi
+
+            echo "Querying upstream OpenWrt tags ($TAG_GLOB)..."
+            RAW_TAGS="$(git ls-remote --tags --refs https://github.com/openwrt/openwrt.git "$TAG_GLOB" 2>/dev/null \
+              || git ls-remote --tags --refs https://git.openwrt.org/openwrt/openwrt.git "$TAG_GLOB")"
+
+            TARGET_TAG="$(echo "$RAW_TAGS" \
+              | awk '{print $2}' \
+              | sed 's|^refs/tags/||' \
+              | grep -E "$TAG_REGEX" \
+              | sort -V \
+              | tail -n 1)"
+
+            if [[ -z "$TARGET_TAG" ]]; then
+              echo "ERROR: Failed to resolve any stable OpenWrt tag!" >&2
+              exit 1
+            fi
+          fi
+
+          echo "Resolved OpenWrt tag: $TARGET_TAG"
+
+          if gh release view "$TARGET_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            RELEASE_EXISTS="true"
+          else
+            RELEASE_EXISTS="false"
+          fi
+
+          if [[ "$RELEASE_EXISTS" == "false" || "$FORCE_REBUILD" == "true" ]]; then
+            SHOULD_BUILD="true"
+          else
+            SHOULD_BUILD="false"
+          fi
+
+          {
+            echo "tag=$TARGET_TAG"
+            echo "release_exists=$RELEASE_EXISTS"
+            echo "should_build=$SHOULD_BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### OpenWrt Release Check"
+            echo "- **Target Tag:** \`$TARGET_TAG\`"
+            echo "- **Release Exists:** \`$RELEASE_EXISTS\`"
+            echo "- **Force Rebuild:** \`$FORCE_REBUILD\`"
+            echo "- **Will Build:** \`$SHOULD_BUILD\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-release:
+    name: Build & Publish (${{ needs.check-release.outputs.tag }})
+    needs: check-release
+    if: needs.check-release.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      TARGET_TAG: ${{ needs.check-release.outputs.tag }}
+      RELEASE_EXISTS: ${{ needs.check-release.outputs.release_exists }}
+      OPENWRT_REPO: https://github.com/openwrt/openwrt.git
+      SHARED_DL: /home/runner/.cache/openwrt-dl
+      SHARED_CCACHE: /home/runner/.cache/openwrt-ccache
+    steps:
+      - name: Free runner disk space
+        run: |
+          echo "=== Disk space BEFORE cleanup ==="
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          echo "=== Disk space AFTER cleanup ==="
+          df -h
+
+      - name: Install OpenWrt build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget curl ccache zstd squashfs-tools time
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore OpenWrt dl/ download cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/openwrt-dl
+          key: openwrt-dl-${{ needs.check-release.outputs.tag }}-${{ hashFiles('diffconfig') }}
+          restore-keys: |
+            openwrt-dl-${{ needs.check-release.outputs.tag }}-
+            openwrt-dl-
+
+      - name: Restore OpenWrt ccache
+        if: ${{ !inputs.clean_cache }}
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/openwrt-ccache
+          key: openwrt-ccache-${{ needs.check-release.outputs.tag }}-${{ hashFiles('diffconfig') }}
+          restore-keys: |
+            openwrt-ccache-${{ needs.check-release.outputs.tag }}-
+            openwrt-ccache-
+
+      - name: Configure ccache size limit
+        run: |
+          mkdir -p "$SHARED_DL" "$SHARED_CCACHE"
+          CCACHE_DIR="$SHARED_CCACHE" ccache -M 2G
+          CCACHE_DIR="$SHARED_CCACHE" ccache -z
+
+      - name: Build & verify OpenWrt firmware for TP-Link Archer C5 v4
+        run: |
+          set -euo pipefail
+          ./rebuild.sh --tag "$TARGET_TAG" --strict-margin -j"$(nproc)"
+          CCACHE_DIR="$SHARED_CCACHE" ccache -s || true
+
+      - name: Stage release artifacts & generate release notes
+        run: |
+          set -euo pipefail
+          source ./versions.sh
+
+          OUT_DIR="$PWD/openwrt/bin/targets/$TARGET/$SUBTARGET"
+          PREFIX="openwrt-$TARGET-$SUBTARGET-$DEVICE_PROFILE"
+          STAGE_DIR="$PWD/release-assets"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          cp \
+            "$OUT_DIR/${PREFIX}-squashfs-sysupgrade.bin" \
+            "$OUT_DIR/${PREFIX}-squashfs-factory.bin" \
+            "$OUT_DIR/${PREFIX}-squashfs-tftp-recovery.bin" \
+            "$OUT_DIR/${PREFIX}-initramfs-kernel.bin" \
+            "$OUT_DIR/${PREFIX}.manifest" \
+            "$OUT_DIR/config.buildinfo" \
+            "$OUT_DIR/feeds.buildinfo" \
+            "$OUT_DIR/version.buildinfo" \
+            "$OUT_DIR/profiles.json" \
+            "$STAGE_DIR/"
+
+          (cd "$STAGE_DIR" && sha256sum * > sha256sums.txt)
+
+          OWRT_COMMIT="$(git -C openwrt rev-parse --short=10 HEAD)"
+          OWRT_REV="$(cat "$OUT_DIR/version.buildinfo")"
+          KERNEL_VER="$(grep -E '^kernel - ' "$OUT_DIR/${PREFIX}.manifest" | awk '{print $3}' | cut -d'~' -f1)"
+          PKG_COUNT="$(wc -l < "$OUT_DIR/${PREFIX}.manifest")"
+
+          SYSUP_SIZE="$(stat -c%s "$STAGE_DIR/${PREFIX}-squashfs-sysupgrade.bin")"
+          FACTORY_SIZE="$(stat -c%s "$STAGE_DIR/${PREFIX}-squashfs-factory.bin")"
+          TFTP_SIZE="$(stat -c%s "$STAGE_DIR/${PREFIX}-squashfs-tftp-recovery.bin")"
+          INITRAMFS_SIZE="$(stat -c%s "$STAGE_DIR/${PREFIX}-initramfs-kernel.bin")"
+          MARGIN_KIB="$(( (FIRMWARE_PARTITION_BYTES - SYSUP_SIZE) / 1024 ))"
+
+          SYSUP_SHA="$(sha256sum "$STAGE_DIR/${PREFIX}-squashfs-sysupgrade.bin" | awk '{print $1}')"
+          FACTORY_SHA="$(sha256sum "$STAGE_DIR/${PREFIX}-squashfs-factory.bin" | awk '{print $1}')"
+          TFTP_SHA="$(sha256sum "$STAGE_DIR/${PREFIX}-squashfs-tftp-recovery.bin" | awk '{print $1}')"
+          INITRAMFS_SHA="$(sha256sum "$STAGE_DIR/${PREFIX}-initramfs-kernel.bin" | awk '{print $1}')"
+
+          cat > release-notes.md <<EOF
+          # OpenWrt ${TARGET_TAG} — TP-Link Archer C5 v4 (Ultra-Lean Dumb AP)
+
+          Automated reproducible build from upstream OpenWrt \`${TARGET_TAG}\` (\`${OWRT_REV}\`, commit \`${OWRT_COMMIT}\`, Linux \`${KERNEL_VER}\`) for **TP-Link Archer C5 v4** (\`ramips/mt7620\`, 8 MiB SPI-NOR / 64 MiB RAM).
+
+          ## Build Verification Summary
+          - **Packages:** \`${PKG_COUNT}\` (Dumb AP + 5-port RTL8367S Gigabit Switch + Dual-Band 2.4 GHz HT20 / 5 GHz 802.11ac VHT80 + \`ksmbd\` + \`umdns\` + \`tc-tiny\`/\`ifb\` QoS + USB 2.0 Extroot/swap; LuCI/firewall4/dnsmasq/wsdd2 stripped)
+          - **Flash Budget (\`7,995,392\` B partition):** \`sysupgrade.bin\` is **\`${SYSUP_SIZE}\` B** (**\`${MARGIN_KIB}\` KiB** free JFFS2 \`/overlay\` headroom)
+          - **Guardrails Passed:** \`kmod-mt76x2=y\`, \`DRIVER_11AC_SUPPORT=y\` (VHT80), \`wsdd2\` absent, baked-in \`files/\` overlay and \`sha256sums\` verified.
+
+          ## Artifacts & SHA-256 Checksums
+
+          | Artifact | Size (Bytes) | SHA-256 |
+          |---|---:|---|
+          | \`${PREFIX}-squashfs-sysupgrade.bin\` | \`${SYSUP_SIZE}\` | \`${SYSUP_SHA}\` |
+          | \`${PREFIX}-squashfs-factory.bin\` | \`${FACTORY_SIZE}\` | \`${FACTORY_SHA}\` |
+          | \`${PREFIX}-squashfs-tftp-recovery.bin\` | \`${TFTP_SIZE}\` | \`${TFTP_SHA}\` |
+          | \`${PREFIX}-initramfs-kernel.bin\` | \`${INITRAMFS_SIZE}\` | \`${INITRAMFS_SHA}\` |
+
+          ## Quick Upgrade Over SSH (Preserves Settings & \`mtd6\`/\`mtd8\` EEPROM)
+
+          \`\`\`bash
+          scp ${PREFIX}-squashfs-sysupgrade.bin root@archer-c5.local:/tmp/sysupgrade.bin
+          ssh root@archer-c5.local 'sha256sum /tmp/sysupgrade.bin'
+          # Verify hash matches: ${SYSUP_SHA}
+          ssh root@archer-c5.local 'sysupgrade -v /tmp/sysupgrade.bin'
+          \`\`\`
+
+          > **Safety Reminder:** Never erase \`mtd0\` (\`u-boot\`) or overwrite \`mtd5..mtd8\` (\`0x7c0000–0x800000\`). \`sysupgrade -v\` only flashes \`mtd1\` (\`0x020000–0x7c0000\`).
+          EOF
+
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_EXISTS" == "true" ]]; then
+            echo "Updating existing release $TARGET_TAG..."
+            gh release upload "$TARGET_TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TARGET_TAG" \
+              --title "OpenWrt $TARGET_TAG — TP-Link Archer C5 v4" \
+              --notes-file release-notes.md \
+              --repo "${{ github.repository }}"
+          else
+            echo "Creating new GitHub Release $TARGET_TAG..."
+            gh release create "$TARGET_TAG" release-assets/* \
+              --title "OpenWrt $TARGET_TAG — TP-Link Archer C5 v4" \
+              --notes-file release-notes.md \
+              --latest \
+              --repo "${{ github.repository }}"
+          fi
+
+      - name: Upload build log on failure
+        if: failure() && hashFiles('build.log') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ needs.check-release.outputs.tag }}
+          path: build.log
+          retention-days: 14
+
+      - name: Open issue if scheduled build failed
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="Automated build failed for OpenWrt ${TARGET_TAG}"
+          EXISTING="$(gh issue list --repo "${{ github.repository }}" --state open --search "\"$TITLE\" in:title" --json number --jq 'length')"
+          if [[ "${EXISTING:-0}" -eq 0 ]]; then
+            TAIL_LOG="$(tail -n 60 build.log 2>/dev/null || echo 'build.log not generated before failure')"
+            gh issue create \
+              --repo "${{ github.repository }}" \
+              --title "$TITLE" \
+              --body "$(cat <<EOF
+          The scheduled automated build for upstream OpenWrt \`${TARGET_TAG}\` failed.
+
+          - **Workflow run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - **Likely causes on new major/point releases:** package rename in \`diffconfig\`, \`ksmbd-tools\` patch drift, or kernel size exceeding the 8 MiB flash margin (\`MIN_JFFS2_MARGIN_KIB=512\`).
+
+          <details>
+          <summary>Last 60 lines of build.log</summary>
+
+          \`\`\`text
+          ${TAIL_LOG}
+          \`\`\`
+          </details>
+          EOF
+          )"
+          else
+            echo "Open failure issue already exists for $TARGET_TAG; skipping duplicate."
+          fi

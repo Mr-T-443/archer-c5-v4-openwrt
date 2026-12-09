@@ -36,6 +36,8 @@ Read this file first when resuming work on this TP-Link Archer C5 v4 repository 
 | `files/` | Rootfs overlay symlinked into `openwrt/files` and baked into `root.squashfs`: `99-c5v4-dumb-ap`, `99-c5v4.conf`, `ksmbd.conf.template`, `port-ssid-limit`, `port_ssid_limit`. |
 | `patches/001-ksmbd-tools-drop-wsdd2.patch` | Removes `select PACKAGE_wsdd2` from `feeds/packages/net/ksmbd-tools/Makefile`. |
 | `eeprom-work/` | Mercury MER1200G v1 factory EEPROMs (`mer1200g_mt7620.bin`, `mer1200g_mt7612e.bin`), MediaTek refs, and synthesized `mtd6-rom.bin` / `mtd8-radio.bin`. |
+| `.github/workflows/release.yml` | Daily CI workflow: detects new stable upstream OpenWrt tags, runs `rebuild.sh --strict-margin` + `scripts/verify-artifacts.sh`, publishes GitHub Releases, and opens an issue if a scheduled build fails. |
+| `scripts/verify-artifacts.sh` | Post-build verifier checking image sizes, JFFS2 margin, manifest packages, 802.11ac `.config` flags, `root.squashfs` overlay/kmods, and `sha256sums`. |
 | `scripts/synthesize-eeprom.py` | Reproducibly builds `mtd6-rom.bin` and `mtd8-radio.bin` for any unicast MAC. |
 | `scripts/verify-router.sh` | Non-destructive SSH health check verifying kernel, RAM/zram, `/overlay`, `switch1`, IPv4/IPv6, both Wi-Fi APs, daemons, and `mtd6`/`mtd8` hashes. |
 | `scripts/serial-catch-uboot.py` | Automated `/dev/ttyUSB0` catcher (`4` for U-Boot `MT7620 #`, `f` for OpenWrt Failsafe). |

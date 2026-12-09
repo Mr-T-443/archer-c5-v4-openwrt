@@ -2,7 +2,7 @@
 # Pinned build provenance for TP-Link Archer C5 v4 (ramips/mt7620)
 # Sourced by rebuild.sh and verification scripts.
 
-export OPENWRT_REPO="https://git.openwrt.org/openwrt/openwrt.git"
+export OPENWRT_REPO="${OPENWRT_REPO:-https://git.openwrt.org/openwrt/openwrt.git}"
 export OPENWRT_TAG="v25.12.6"
 export OPENWRT_COMMIT="64900e756efa667774214f9c6b17c113222e01f7"
 export OPENWRT_REVISION="r33311-981c978eff"

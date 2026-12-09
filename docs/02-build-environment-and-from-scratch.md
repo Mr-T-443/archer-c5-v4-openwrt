@@ -137,7 +137,27 @@ make -j$(nproc) 2>&1 | tee ../build.log
 
 ---
 
-## 6. Building On-Demand Out-of-Tree Modules (e.g., `kmod-mtd-rw`)
+## 6. Automated GitHub Actions Releases (`.github/workflows/release.yml`)
+
+This repository includes a fully automated CI/CD release pipeline on GitHub-hosted `ubuntu-24.04` runners:
+
+1. **Daily Upstream Tag Check (`check-release`, `03:15 UTC`):** Queries `git ls-remote --tags` on upstream OpenWrt, resolves the latest stable `v*.*.*` tag (excluding `-rc*`), and exits immediately in ~10 seconds if that GitHub Release already exists.
+2. **Cached Build & Strict Verification (`build-and-release`):**
+   - Frees ~30+ GiB of runner disk space before cloning.
+   - Restores `dl/` and `ccache` (`2 GiB` cap) via `actions/cache@v4` outside `openwrt/` (`SHARED_DL` / `SHARED_CCACHE`).
+   - Runs `./rebuild.sh --tag "$TARGET_TAG" --strict-margin`, which enforces `kmod-mt76x2=y`, `DRIVER_11AC_SUPPORT=y`, `wsdd2` exclusion, `>= 512 KiB` JFFS2 headroom, SquashFS overlay/kmod presence, and `sha256sums` integrity via `scripts/verify-artifacts.sh`.
+3. **GitHub Release Publishing:** Publishes `sysupgrade.bin`, `factory.bin`, `tftp-recovery.bin`, `initramfs-kernel.bin`, `.manifest`, `config/feeds/version.buildinfo`, `profiles.json`, and `sha256sums.txt` with auto-generated release notes and SSH upgrade instructions.
+4. **Failure Alerts:** Uploads `build.log` as a 14-day artifact and, on scheduled runs, opens a GitHub Issue pointing to the failed run.
+
+**Manual trigger (`Actions → Build & Publish Stable OpenWrt Release → Run workflow`):**
+- `openwrt_tag`: Optional explicit tag (e.g. `v25.12.6`); leave blank to auto-detect latest stable.
+- `track_series`: `all-stable` (default) or `v25.12.*`.
+- `force_rebuild`: Overwrite assets on an existing release after editing `diffconfig` or `files/`.
+- `clean_cache`: Skip restored `ccache`.
+
+---
+
+## 7. Building On-Demand Out-of-Tree Modules (e.g., `kmod-mtd-rw`)
 
 Whenever you need a diagnostic kernel module matching the exact running kernel magic without baking it into SquashFS (such as `mtd-rw.ko` for writing `mtd6`/`mtd8`):
 ```bash

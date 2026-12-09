@@ -13,6 +13,8 @@ monitor-status.md
 backup-mtd0-uboot.bin
 
 # Temporary staging & editor files
+release-assets/
+release-notes.md
 *.tmp
 *.swp
 *~

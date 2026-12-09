@@ -4,6 +4,7 @@
 [![Kernel](https://img.shields.io/badge/Linux-6.12.112-blue.svg)](https://kernel.org)
 [![Target](https://img.shields.io/badge/Target-ramips%2Fmt7620-green.svg)](#1-hardware--locked-feature-stack)
 [![Flash](https://img.shields.io/badge/Flash-8%20MiB%20W25Q64BV-orange.svg)](docs/01-hardware-and-flash.md)
+[![Stable Release CI](https://github.com/Mr-T-443/archer-c5-v4-openwrt/actions/workflows/release.yml/badge.svg)](https://github.com/Mr-T-443/archer-c5-v4-openwrt/actions/workflows/release.yml)
 
 Reproducible from-source **OpenWrt v25.12.6** (`Linux 6.12.112`) firmware build system, baked-in `files/` overlay, feed patch, blank-EEPROM Wi-Fi recovery kit, and complete engineering documentation for the **TP-Link Archer C5 v4** (including the **ACT Fibernet India ISP-locked V4.0** unit: `MT7620A` + `MT7612E` + `RTL8367S`, `8 MiB` Flash / `64 MiB` RAM, USB 2.0).
 
@@ -27,6 +28,8 @@ cd archer-c5-v4-work
 ./scripts/verify-router.sh
 ```
 
+> **Automated GitHub Releases:** [`.github/workflows/release.yml`](.github/workflows/release.yml) checks upstream OpenWrt tags daily (`03:15 UTC`), automatically compiles and verifies any new stable release (`v*.*.*`, skipping `-rc*`), and publishes `sysupgrade.bin`, `factory.bin`, `tftp-recovery.bin`, `initramfs-kernel.bin`, manifest, and `sha256sums.txt` under **GitHub Releases**. You can also trigger builds manually via **Actions → Run workflow**.
+>
 > **AI / LLM Contributors:** Start with [AGENTS.md](AGENTS.md) for all invariants, file maps, and historical gotchas.
 
 ---
@@ -66,6 +69,8 @@ cd archer-c5-v4-work
 
 ```text
 archer-c5-v4-openwrt/
+├── .github/workflows/
+│   └── release.yml                            # Daily stable OpenWrt release poller, builder, verifier & GitHub Release publisher
 ├── README.md                                  # Master overview, quickstart, docs index & checksums
 ├── AGENTS.md                                  # LLM / AI agent & engineer invariant reference
 ├── BUILD-REPORT.md                            # Complete engineering bring-up chronicle
@@ -82,6 +87,7 @@ archer-c5-v4-openwrt/
 │       ├── sysctl.d/99-c5v4.conf              # 4 MiB dirty writeback cap, DMA headroom, ASLR=0, panic=10
 │       └── uci-defaults/99-c5v4-dumb-ap       # First-boot Dumb AP, 5-port switch1, MAC pin, eth0.2 cleanup, umdns, dhcpv6
 ├── scripts/
+│   ├── verify-artifacts.sh                    # Post-build size, manifest, .config, SquashFS overlay & SHA-256 verifier
 │   ├── synthesize-eeprom.py                   # Generates 64 KiB mtd6-rom.bin & mtd8-radio.bin for any unicast MAC
 │   ├── verify-router.sh                       # One-command SSH health check for live Archer C5 v4
 │   └── serial-catch-uboot.py                  # Automated /dev/ttyUSB0 U-Boot ('4') / Failsafe ('f') catcher
