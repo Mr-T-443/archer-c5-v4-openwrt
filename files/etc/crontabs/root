@@ -1,0 +1,4 @@
+# Hourly NTP sync (192.168.1.1, Google, Cloudflare) at :05 (runs right after 06:00 reboot too)
+5 * * * * ps | grep -q "[n]tpd -q" || /usr/sbin/ntpd -q -n -N -p 192.168.1.1 -p time.google.com -p time.cloudflare.com >/dev/null 2>&1
+# Daily reboot at 06:00 IST (sleep 70 + touch /etc/banner prevents no-RTC boot loops)
+0 6 * * * sleep 70 && touch /etc/banner && reboot

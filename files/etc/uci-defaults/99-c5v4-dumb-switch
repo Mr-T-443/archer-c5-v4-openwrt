@@ -2,12 +2,26 @@
 # First-boot configuration for TP-Link Archer C5 v4 Wired-Only 5-Port Gigabit Switch + Bare USB Serial
 
 # System identity, RAM-only log ring buffer, timezone (no ZRAM/swap)
-uci set system.@system[0].hostname=archer-c5
-uci set system.@system[0].log_size=64
-uci set system.@system[0].zonename=Asia/Kolkata
-uci set system.@system[0].timezone=IST-5:30
+uci set system.@system[0].hostname="archer-c5"
+uci set system.@system[0].log_size="64"
+uci set system.@system[0].zonename="Asia/Kolkata"
+uci set system.@system[0].timezone="IST-5:30"
 uci -q delete system.@system[0].zram_comp_algo
+
+# NTP peers: local router (192.168.1.1), Google, Cloudflare (ignore DHCP NTP overrides)
+uci set system.ntp=timeserver
+uci set system.ntp.enabled="1"
+uci set system.ntp.enable_server="0"
+uci set system.ntp.use_dhcp="0"
+uci -q delete system.ntp.server
+uci add_list system.ntp.server="192.168.1.1"
+uci add_list system.ntp.server="time.google.com"
+uci add_list system.ntp.server="time.cloudflare.com"
 uci commit system
+
+# Enable cron for hourly NTP sync and daily 06:00 IST auto-reboot
+chmod 600 /etc/crontabs/root 2>/dev/null || true
+/etc/init.d/cron enable 2>/dev/null || true
 
 # Merge all 5 RTL8367S Gigabit ports (0..4) into switch1 VLAN 1 on eth0.1
 uci -q delete network.wan
@@ -27,7 +41,7 @@ while uci -q get "network.@switch_vlan[$idx]" >/dev/null; do
 done
 
 # Drop unnecessary br-lan software bridge & eth0.2; pin deterministic MAC on eth0
-FIXED_MAC=02:c5:04:13:09:69
+FIXED_MAC="02:c5:04:13:09:69"
 has_eth0_dev=0
 idx=0
 while uci -q get "network.@device[$idx]" >/dev/null; do
@@ -43,7 +57,7 @@ while uci -q get "network.@device[$idx]" >/dev/null; do
 done
 if [ "$has_eth0_dev" -eq 0 ]; then
 	uci add network device >/dev/null
-	uci set network.@device[-1].name=eth0
+	uci set network.@device[-1].name="eth0"
 	uci set network.@device[-1].macaddr="$FIXED_MAC"
 fi
 
@@ -51,22 +65,22 @@ fi
 uci -q delete network.lan.ipaddr
 uci -q delete network.lan.netmask
 uci -q delete network.lan.ip6assign
-uci set network.lan.device=eth0.1
-uci set network.lan.proto=dhcp
-uci set network.lan.hostname=archer-c5
+uci set network.lan.device="eth0.1"
+uci set network.lan.proto="dhcp"
+uci set network.lan.hostname="archer-c5"
 
 uci set network.lan6=interface
-uci set network.lan6.proto=dhcpv6
-uci set network.lan6.device=@lan
-uci set network.lan6.reqaddress=try
-uci set network.lan6.reqprefix=no
+uci set network.lan6.proto="dhcpv6"
+uci set network.lan6.device="@lan"
+uci set network.lan6.reqaddress="try"
+uci set network.lan6.reqprefix="no"
 uci commit network
 
 # umdns: disable ujail (procd-ujail stripped) and bind to lan (eth0.1)
 if uci -q get umdns.@umdns[0] >/dev/null; then
-	uci set umdns.@umdns[0].jail=0
+	uci set umdns.@umdns[0].jail="0"
 	uci -q delete umdns.@umdns[0].network
-	uci add_list umdns.@umdns[0].network=lan
+	uci add_list umdns.@umdns[0].network="lan"
 	uci commit umdns
 fi
 

@@ -119,7 +119,8 @@ if [[ -f "$ROOT_SQFS" ]] && command -v unsquashfs >/dev/null 2>&1; then
 
   for f in \
     etc/uci-defaults/99-c5v4-dumb-switch \
-    etc/sysctl.d/99-c5v4.conf; do
+    etc/sysctl.d/99-c5v4.conf \
+    etc/crontabs/root; do
     grep -qE "squashfs-root/${f}$" "$SQ_LIST_FILE" || { echo "FAIL: Missing overlay file in root.squashfs: $f" >&2; exit 1; }
   done
   grep -qE "^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-switch$" "$SQ_LIST_FILE" || {

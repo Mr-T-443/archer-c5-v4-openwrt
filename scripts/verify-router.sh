@@ -41,8 +41,13 @@ echo \"--- LEDS & APK ---\"
 ls /sys/class/leds/
 apk --version
 
-echo \"--- DAEMONS (RUNNING: dropbear, umdns; ABSENT: hostapd, ksmbd, dnsmasq, firewall, odhcpd, uhttpd) ---\"
-ps | grep -E \"dropbear|umdns|hostapd|wpa_supplicant|ksmbd|dnsmasq|odhcpd|uhttpd\" | grep -v grep || true
+echo \"--- TIME, NTP & CRON ---\"
+date
+uci show system.ntp
+crontab -l 2>/dev/null || echo NO_CRONTAB
+
+echo \"--- DAEMONS (RUNNING: dropbear, umdns, ntpd, crond; ABSENT: hostapd, ksmbd, dnsmasq, firewall, odhcpd, uhttpd) ---\"
+ps w | grep -E \"dropbear|umdns|ntpd|crond|hostapd|wpa_supplicant|ksmbd|dnsmasq|odhcpd|uhttpd\" | grep -v grep || true
 
 echo \"--- MTD INTEGRITY (mtd6 rom & mtd8 radio) ---\"
 sha256sum /dev/mtd6 /dev/mtd8
