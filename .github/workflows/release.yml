@@ -183,7 +183,7 @@ jobs:
       - name: Build & verify OpenWrt firmware for TP-Link Archer C5 v4
         run: |
           set -euo pipefail
-          ./rebuild.sh --tag "$TARGET_TAG" --strict-margin -j"$(nproc)"
+          ./rebuild.sh --tag "$TARGET_TAG" --strict-margin -j "$(nproc)"
           CCACHE_DIR="$SHARED_CCACHE" ccache -s || true
 
       - name: Stage release artifacts & generate release notes

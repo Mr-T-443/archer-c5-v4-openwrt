@@ -79,6 +79,14 @@ while [[ $# -gt 0 ]]; do
       JOBS="${2:?Missing job count}"
       shift 2
       ;;
+    -j[0-9]*)
+      JOBS="${1#-j}"
+      shift
+      ;;
+    --jobs=*)
+      JOBS="${1#--jobs=}"
+      shift
+      ;;
     -h|--help)
       sed -n '4,21p' "$0"
       exit 0
