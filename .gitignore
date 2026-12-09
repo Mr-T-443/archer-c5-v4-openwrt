@@ -21,3 +21,6 @@ release-notes.md
 .DS_Store
 __pycache__/
 *.pyc
+ci-metrics/
+ci-bundle/
+build-error-j1.log

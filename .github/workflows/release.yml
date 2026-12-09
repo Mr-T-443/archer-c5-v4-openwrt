@@ -19,6 +19,20 @@ on:
         options:
           - all-stable
           - v25.12.*
+      verbosity:
+        description: "OpenWrt make log verbosity (V=s = commands+errors, V=sc = extreme compiler/linker firehose)"
+        required: false
+        default: "V=s"
+        type: choice
+        options:
+          - V=s
+          - V=sc
+          - normal
+      per_package_logs:
+        description: "Enable CONFIG_BUILD_LOG=y (individual log file per compiled package in diagnostics artifact)"
+        required: false
+        default: true
+        type: boolean
       force_rebuild:
         description: "Rebuild and overwrite assets even if a GitHub Release already exists for this tag"
         required: false
@@ -129,9 +143,32 @@ jobs:
       OPENWRT_REPO: https://github.com/openwrt/openwrt.git
       SHARED_DL: /home/runner/.cache/openwrt-dl
       SHARED_CCACHE: /home/runner/.cache/openwrt-ccache
+      METRICS_DIR: /home/runner/.cache/ci-metrics
+      BUILD_VERBOSITY: ${{ inputs.verbosity || 'V=s' }}
+      PER_PACKAGE_LOGS: ${{ github.event_name == 'workflow_dispatch' && inputs.per_package_logs || 'true' }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start runner telemetry & record environment snapshot
+        run: |
+          set -euo pipefail
+          rm -rf "$METRICS_DIR"
+          mkdir -p "$METRICS_DIR"
+          echo "stage,duration_sec,status" > "$METRICS_DIR/stage_timings.csv"
+          ./scripts/ci-telemetry.sh start "$METRICS_DIR" 15
+          {
+            echo "=== Runner Environment ==="
+            uname -a
+            lscpu | grep -E 'Model name|CPU\(s\)|Thread|Core' || true
+            free -h
+            df -h /
+          } | tee "$METRICS_DIR/runner-env.txt"
+
       - name: Free runner disk space
         run: |
+          set -euo pipefail
+          T0="$(date +%s)"
           echo "=== Disk space BEFORE cleanup ==="
           df -h
           sudo rm -rf \
@@ -143,17 +180,18 @@ jobs:
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           echo "=== Disk space AFTER cleanup ==="
           df -h
+          echo "Disk Cleanup,$(( $(date +%s) - T0 )),ok" >> "$METRICS_DIR/stage_timings.csv"
 
       - name: Install OpenWrt build dependencies
         run: |
+          set -euo pipefail
+          T0="$(date +%s)"
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
             unzip zlib1g-dev file wget curl ccache zstd squashfs-tools time
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
+          echo "Apt Deps,$(( $(date +%s) - T0 )),ok" >> "$METRICS_DIR/stage_timings.csv"
 
       - name: Restore OpenWrt dl/ download cache
         uses: actions/cache@v4
@@ -183,12 +221,16 @@ jobs:
       - name: Build & verify OpenWrt firmware for TP-Link Archer C5 v4
         run: |
           set -euo pipefail
-          ./rebuild.sh --tag "$TARGET_TAG" --strict-margin -j "$(nproc)"
-          CCACHE_DIR="$SHARED_CCACHE" ccache -s || true
+          EXTRA_ARGS=(--verbose "$BUILD_VERBOSITY" --metrics-dir "$METRICS_DIR")
+          if [[ "$PER_PACKAGE_LOGS" == "true" ]]; then
+            EXTRA_ARGS+=(--build-log)
+          fi
+          ./rebuild.sh --tag "$TARGET_TAG" --strict-margin -j "$(nproc)" "${EXTRA_ARGS[@]}"
 
       - name: Stage release artifacts & generate release notes
         run: |
           set -euo pipefail
+          T0="$(date +%s)"
           source ./versions.sh
 
           OUT_DIR="$PWD/openwrt/bin/targets/$TARGET/$SUBTARGET"
@@ -262,12 +304,14 @@ jobs:
           EOF
 
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+          echo "Stage & Notes,$(( $(date +%s) - T0 )),ok" >> "$METRICS_DIR/stage_timings.csv"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          T0="$(date +%s)"
           if [[ "$RELEASE_EXISTS" == "true" ]]; then
             echo "Updating existing release $TARGET_TAG..."
             gh release upload "$TARGET_TAG" release-assets/* --clobber --repo "${{ github.repository }}"
@@ -283,14 +327,59 @@ jobs:
               --latest \
               --repo "${{ github.repository }}"
           fi
+          echo "Publish Release,$(( $(date +%s) - T0 )),ok" >> "$METRICS_DIR/stage_timings.csv"
 
-      - name: Upload build log on failure
-        if: failure() && hashFiles('build.log') != ''
+      - name: Generate Mermaid charts, telemetry dashboard & diagnostic bundle
+        if: always()
+        run: |
+          set -euo pipefail
+          ./scripts/ci-telemetry.sh stop "$METRICS_DIR" || true
+          if command -v ccache >/dev/null 2>&1; then
+            CCACHE_DIR="$SHARED_CCACHE" ccache -s > "$METRICS_DIR/ccache-stats.txt" 2>&1 || true
+          fi
+
+          BUNDLE_DIR="$PWD/ci-bundle"
+          rm -rf "$BUNDLE_DIR"
+          mkdir -p "$BUNDLE_DIR"
+
+          source ./versions.sh
+          python3 ./scripts/ci-report.py \
+            --tag "$TARGET_TAG" \
+            --target "$TARGET" \
+            --subtarget "$SUBTARGET" \
+            --device-profile "$DEVICE_PROFILE" \
+            --openwrt-dir "$PWD/openwrt" \
+            --metrics-dir "$METRICS_DIR" \
+            --verbosity "$BUILD_VERBOSITY" \
+            --per-package-logs "$PER_PACKAGE_LOGS" \
+            --summary-out "$GITHUB_STEP_SUMMARY" \
+            --json-out "$BUNDLE_DIR/metrics.json" \
+            --squashfs-dump "$BUNDLE_DIR/squashfs-files.txt"
+
+          cp "$METRICS_DIR"/*.csv "$METRICS_DIR"/*.txt "$BUNDLE_DIR/" 2>/dev/null || true
+          [[ -f openwrt/.config ]] && cp openwrt/.config "$BUNDLE_DIR/dot-config.txt"
+
+          if [[ -f build.log ]]; then
+            zstd -T0 -9 -q -f build.log -o "$BUNDLE_DIR/build.log.zst" || cp build.log "$BUNDLE_DIR/build.log"
+          fi
+          if [[ -f build-error-j1.log ]]; then
+            zstd -T0 -9 -q -f build-error-j1.log -o "$BUNDLE_DIR/build-error-j1.log.zst" || cp build-error-j1.log "$BUNDLE_DIR/build-error-j1.log"
+          fi
+          if [[ -d openwrt/logs ]]; then
+            tar -C openwrt -cf - logs | zstd -T0 -9 -q -f -o "$BUNDLE_DIR/package-logs.tar.zst" || true
+          fi
+
+          echo "=== Diagnostic Bundle Contents ==="
+          ls -lh "$BUNDLE_DIR"
+
+      - name: Upload verbose logs & telemetry diagnostics artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ needs.check-release.outputs.tag }}
-          path: build.log
+          name: diagnostics-${{ needs.check-release.outputs.tag }}-run-${{ github.run_id }}
+          path: ci-bundle/
           retention-days: 14
+          if-no-files-found: ignore
 
       - name: Open issue if scheduled build failed
         if: failure() && github.event_name == 'schedule'
@@ -301,7 +390,9 @@ jobs:
           TITLE="Automated build failed for OpenWrt ${TARGET_TAG}"
           EXISTING="$(gh issue list --repo "${{ github.repository }}" --state open --search "\"$TITLE\" in:title" --json number --jq 'length')"
           if [[ "${EXISTING:-0}" -eq 0 ]]; then
-            TAIL_LOG="$(tail -n 60 build.log 2>/dev/null || echo 'build.log not generated before failure')"
+            LOG_SRC="build-error-j1.log"
+            [[ -f "$LOG_SRC" ]] || LOG_SRC="build.log"
+            TAIL_LOG="$(tail -n 80 "$LOG_SRC" 2>/dev/null || echo 'build log not generated before failure')"
             gh issue create \
               --repo "${{ github.repository }}" \
               --title "$TITLE" \
@@ -309,10 +400,11 @@ jobs:
           The scheduled automated build for upstream OpenWrt \`${TARGET_TAG}\` failed.
 
           - **Workflow run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          - **Likely causes on new major/point releases:** package rename in \`diffconfig\`, \`ksmbd-tools\` patch drift, or kernel size exceeding the 8 MiB flash margin (\`MIN_JFFS2_MARGIN_KIB=512\`).
+          - **Diagnostics bundle:** Download \`diagnostics-${TARGET_TAG}-run-${{ github.run_id }}\` from the workflow run artifacts for compressed \`build.log.zst\`, \`build-error-j1.log.zst\`, per-package logs, and telemetry CSVs.
+          - **Likely causes on new major/point releases:** package rename in \`diffconfig\`, USB serial kmod rename, or kernel size exceeding the 8 MiB flash margin (\`MIN_JFFS2_MARGIN_KIB=512\`).
 
           <details>
-          <summary>Last 60 lines of build.log</summary>
+          <summary>Last 80 lines of ${LOG_SRC}</summary>
 
           \`\`\`text
           ${TAIL_LOG}
