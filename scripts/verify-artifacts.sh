@@ -112,25 +112,27 @@ fi
 
 echo "=== 4. Baked-In Overlay & Kernel Modules in root.squashfs ==="
 if [[ -f "$ROOT_SQFS" ]] && command -v unsquashfs >/dev/null 2>&1; then
-  SQ_LIST="$(unsquashfs -ll "$ROOT_SQFS")"
+  SQ_LIST_FILE="$(mktemp)"
+  trap 'rm -f "$SQ_LIST_FILE"' EXIT
+  unsquashfs -ll "$ROOT_SQFS" > "$SQ_LIST_FILE"
   for f in \
     etc/uci-defaults/99-c5v4-dumb-ap \
     etc/sysctl.d/99-c5v4.conf \
     etc/ksmbd/ksmbd.conf.template \
     etc/init.d/port-ssid-limit \
     etc/config/port_ssid_limit; do
-    echo "$SQ_LIST" | grep -q "squashfs-root/$f\$" || { echo "FAIL: Missing overlay file in root.squashfs: $f" >&2; exit 1; }
+    grep -qE "squashfs-root/${f}$" "$SQ_LIST_FILE" || { echo "FAIL: Missing overlay file in root.squashfs: $f" >&2; exit 1; }
   done
-  echo "$SQ_LIST" | grep -E '^-rwx.*squashfs-root/etc/init\.d/port-ssid-limit$' >/dev/null || {
+  grep -qE '^-rwx.*squashfs-root/etc/init\.d/port-ssid-limit$' "$SQ_LIST_FILE" || {
     echo "FAIL: /etc/init.d/port-ssid-limit is not executable in root.squashfs" >&2; exit 1;
   }
-  echo "$SQ_LIST" | grep -E '^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-ap$' >/dev/null || {
+  grep -qE '^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-ap$' "$SQ_LIST_FILE" || {
     echo "FAIL: /etc/uci-defaults/99-c5v4-dumb-ap is not executable in root.squashfs" >&2; exit 1;
   }
   if [[ "$NO_MT76X2" -eq 0 ]]; then
-    echo "$SQ_LIST" | grep -q 'mt76x2e\.ko' || { echo "FAIL: mt76x2e.ko missing in root.squashfs" >&2; exit 1; }
+    grep -qE 'mt76x2e\.ko$' "$SQ_LIST_FILE" || { echo "FAIL: mt76x2e.ko missing in root.squashfs" >&2; exit 1; }
   fi
-  echo "$SQ_LIST" | grep -q 'rt2800soc\.ko' || { echo "FAIL: rt2800soc.ko missing in root.squashfs" >&2; exit 1; }
+  grep -qE 'rt2800soc\.ko$' "$SQ_LIST_FILE" || { echo "FAIL: rt2800soc.ko missing in root.squashfs" >&2; exit 1; }
   echo "  [PASS] root.squashfs overlay files, execute bits, and Wi-Fi kmods verified"
 else
   echo "  [SKIP] root.squashfs or unsquashfs unavailable"
