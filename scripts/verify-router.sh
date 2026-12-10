@@ -45,9 +45,10 @@ echo \"--- TIME, NTP & CRON ---\"
 date
 uci show system.ntp
 crontab -l 2>/dev/null || echo NO_CRONTAB
+cat /tmp/wan-led-watch.state 2>/dev/null || echo NO_WAN_LED_STATE
 
 echo \"--- DAEMONS (RUNNING: dropbear, umdns, ntpd, crond; ABSENT: hostapd, ksmbd, dnsmasq, firewall, odhcpd, uhttpd) ---\"
-ps w | grep -E \"dropbear|umdns|ntpd|crond|hostapd|wpa_supplicant|ksmbd|dnsmasq|odhcpd|uhttpd\" | grep -v grep || true
+ps w | grep -E \"dropbear|umdns|ntpd|crond|wan-led-watch|hostapd|wpa_supplicant|ksmbd|dnsmasq|odhcpd|uhttpd\" | grep -v grep || true
 
 echo \"--- MTD INTEGRITY (mtd6 rom & mtd8 radio) ---\"
 sha256sum /dev/mtd6 /dev/mtd8

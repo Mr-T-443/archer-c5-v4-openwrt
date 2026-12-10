@@ -217,10 +217,14 @@ if [[ "$DO_UPDATE" -eq 1 ]]; then
   stage_end "ok"
 fi
 
-# 3. Ensure baked-in rootfs overlay symlink exists
+# 3. Ensure baked-in rootfs overlay & custom package symlinks exist
 if [[ ! -L "$OWRT_DIR/files" ]]; then
   rm -rf "$OWRT_DIR/files"
   ln -s ../files "$OWRT_DIR/files"
+fi
+if [[ -d "$ROOT_DIR/package/wan-led-watch" ]]; then
+  rm -rf "$OWRT_DIR/package/wan-led-watch"
+  ln -sfn "$ROOT_DIR/package/wan-led-watch" "$OWRT_DIR/package/wan-led-watch"
 fi
 
 # 4. Apply canonical diffconfig & verify guardrails
@@ -237,6 +241,7 @@ for req in \
   CONFIG_PACKAGE_swconfig \
   CONFIG_PACKAGE_kmod-switch-rtl8367b \
   CONFIG_PACKAGE_kmod-leds-gpio \
+  CONFIG_PACKAGE_wan-led-watch \
   CONFIG_PACKAGE_kmod-gpio-button-hotplug \
   CONFIG_PACKAGE_apk-mbedtls \
   CONFIG_PACKAGE_kmod-usb2 \

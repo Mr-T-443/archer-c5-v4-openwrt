@@ -74,7 +74,7 @@ fi
 echo "=== 2. Manifest Package Invariants ==="
 REQUIRED_PKGS=(
   base-files dropbear fstools mtd netifd uci logd odhcp6c umdns
-  swconfig kmod-switch-rtl8367b kmod-leds-gpio kmod-gpio-button-hotplug
+  swconfig kmod-switch-rtl8367b kmod-leds-gpio kmod-gpio-button-hotplug wan-led-watch
   kmod-usb2 kmod-usb-ohci kmod-usb-acm
   kmod-usb-serial-cp210x kmod-usb-serial-ch341 kmod-usb-serial-ftdi
   apk-mbedtls ca-bundle uclient-fetch
@@ -120,7 +120,9 @@ if [[ -f "$ROOT_SQFS" ]] && command -v unsquashfs >/dev/null 2>&1; then
   for f in \
     etc/uci-defaults/99-c5v4-dumb-switch \
     etc/sysctl.d/99-c5v4.conf \
-    etc/crontabs/root; do
+    etc/crontabs/root \
+    etc/init.d/wan-led-watch \
+    usr/sbin/wan-led-watch; do
     grep -qE "squashfs-root/${f}$" "$SQ_LIST_FILE" || { echo "FAIL: Missing overlay file in root.squashfs: $f" >&2; exit 1; }
   done
   grep -qE "^-rwx.*squashfs-root/etc/uci-defaults/99-c5v4-dumb-switch$" "$SQ_LIST_FILE" || {

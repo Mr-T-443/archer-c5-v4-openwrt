@@ -22,6 +22,7 @@ uci commit system
 # Enable cron for hourly NTP sync and daily 06:00 IST auto-reboot
 chmod 600 /etc/crontabs/root 2>/dev/null || true
 /etc/init.d/cron enable 2>/dev/null || true
+/etc/init.d/wan-led-watch enable 2>/dev/null || true
 
 # Merge all 5 RTL8367S Gigabit ports (0..4) into switch1 VLAN 1 on eth0.1
 uci -q delete network.wan
