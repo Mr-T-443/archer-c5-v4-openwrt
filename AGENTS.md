@@ -22,7 +22,8 @@ Read this file first when resuming work on this TP-Link Archer C5 v4 repository 
 5. **Keep Wi-Fi, ZRAM/swap, NAS/storage, and QoS stripped:** `rebuild.sh` and `scripts/verify-artifacts.sh` enforce zero Wi-Fi/ksmbd/tc/storage/swap packages and `CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y`.
 6. **Keep `umdns` `jail=0`:** `procd-ujail` is stripped from `diffconfig`, so `umdns` refuses to start if `jail=1`.
 7. **Always use `scp -O`:** `openssh-sftp-server` is stripped to keep the image minimal.
-8. **Physical hardware caveat (this unit):** The 12V DC barrel jack is physically loose — prefer SSH `sysupgrade` over power-cycling, and warn the user before requesting a physical reboot.
+8. **Keep `wan-led-watch` enabled:** Native C raw-ICMP `procd` package in `package/wan-led-watch/` drives `orange:wan` (2 Hz on true internet outage across 1.1.1.1/8.8.8.8/9.9.9.9, ~8.3 Hz on high RTT/jitter/loss) and restores `green:wan` (`switch1` `0x10`) when healthy.
+9. **Physical hardware caveat (this unit):** The 12V DC barrel jack is physically loose — prefer SSH `sysupgrade` over power-cycling, and warn the user before requesting a physical reboot.
 
 ---
 

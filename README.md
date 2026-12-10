@@ -38,7 +38,7 @@ cd archer-c5-v4-work
 
 | Component | Included | Stripped / Nuked |
 |---|---|---|
-| **Core, Recovery & Hardware** | `base-files`, `dropbear`, `fstools`, `mtd`, `netifd`, `uci`, `logd`, `urandom-seed`, `urngd`, `kmod-leds-gpio` (LEDs), `kmod-gpio-button-hotplug` (Reset/Failsafe) | `luci*`, `uhttpd*`, `rpcd*`, `procd-ujail`, `zram-swap`, `kmod-zram`, `swap-utils`, `CONFIG_KERNEL_SWAP` |
+| **Core, Recovery & Hardware** | `base-files`, `dropbear`, `fstools`, `mtd`, `netifd`, `uci`, `logd`, `urandom-seed`, `urngd`, `kmod-leds-gpio` (LEDs), `kmod-gpio-button-hotplug` (Reset/Failsafe), `wan-led-watch` (15 KB native C `orange:wan` outage 2 Hz / degraded ~8 Hz LED monitor) | `luci*`, `uhttpd*`, `rpcd*`, `procd-ujail`, `zram-swap`, `kmod-zram`, `swap-utils`, `CONFIG_KERNEL_SWAP` |
 | **5-Port Gigabit Switch & L3 Mgmt** | `swconfig`, `kmod-switch-rtl8367b` (all 5 ports `0 1 2 3 4 7t` switched in `RTL8367S` hardware silicon), direct `eth0.1` management (no `br-lan` bridge overhead), DHCPv4 (`lan`) + DHCPv6/SLAAC (`lan6` via `odhcp6c`), `umdns` (`archer-c5.local`) | `firewall4`, `nftables`, `kmod-nft-*`, `kmod-nf-conntrack*`, `dnsmasq`, `odhcpd-ipv6only`, `ppp*`, `tc-tiny`, `ip-tiny`, `kmod-sched-core`, `kmod-ifb` |
 | **Wi-Fi** | *None (wired-only)* | All Wi-Fi drivers & daemons (`kmod-mt76x2*`, `kmod-rt2800-*`, `kmod-mac80211`, `kmod-cfg80211`, `wpad-basic-mbedtls`, `hostapd-common`, `iw`, `wifi-scripts`, `wireless-regdb`) |
 | **Bare USB & Serial Control** | `kmod-usb2` (`ehci`), `kmod-usb-ohci` (USB 1.1 full-speed for direct Pi Pico plug-in), `kmod-usb-acm` (`/dev/ttyACM0`), `kmod-usb-serial-cp210x`, `kmod-usb-serial-ch341`, `kmod-usb-serial-ftdi` (`/dev/ttyUSB0`) | `kmod-usb-storage`, `kmod-fs-ext4`, `e2fsprogs`, `block-mount`, `hd-idle`, `ksmbd-server`, `kmod-fs-ksmbd`, `wsdd2`, `openssh-sftp-server`, `kmod-usb-ledtrig-usbport`, USB tethering |
@@ -63,10 +63,12 @@ archer-c5-v4-openwrt/
 ├── versions.sh                                # Pinned OpenWrt tag/commit, target, flash ceiling & MTD hashes
 ├── diffconfig                                 # Canonical ultra-lean wired switch + bare USB serial + apk config
 ├── rebuild.sh                                 # From-scratch bootstrap, tag-upgrade, guardrail & --flash script
+├── package/wan-led-watch/                     # Native C raw-ICMP procd daemon (orange:wan 2 Hz outage / ~8 Hz degraded LED alert)
 ├── files/                                     # Baked-in rootfs overlay (symlinked into openwrt/files)
 │   └── etc/
 │       ├── sysctl.d/99-c5v4.conf              # 64 MiB RAM socket/DMA headroom, fq_codel, panic=10
-│       └── uci-defaults/99-c5v4-dumb-switch   # First-boot 5-port switch1 VLAN 1, direct eth0.1, MAC pin, umdns, dhcpv6
+│       ├── crontabs/root                      # Daily 06:00 IST auto-reboot & hourly multi-server NTP sync
+│       └── uci-defaults/99-c5v4-dumb-switch   # First-boot 5-port switch1 VLAN 1, direct eth0.1, MAC pin, umdns, dhcpv6, wan-led-watch
 ├── scripts/
 │   ├── verify-artifacts.sh                    # Post-build size, manifest, .config, SquashFS overlay/USB kmods & SHA-256 verifier
 │   ├── verify-router.sh                       # One-command SSH health check for live Archer C5 v4

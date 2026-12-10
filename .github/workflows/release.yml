@@ -275,7 +275,7 @@ jobs:
           Automated reproducible build from upstream OpenWrt \`${TARGET_TAG}\` (\`${OWRT_REV}\`, commit \`${OWRT_COMMIT}\`, Linux \`${KERNEL_VER}\`) for **TP-Link Archer C5 v4** (\`ramips/mt7620\`, 8 MiB SPI-NOR / 64 MiB RAM).
 
           ## Build Verification Summary
-          - **Profile:** Wired-Only 5-Port Hardware Gigabit Switch (\`RTL8367S\`, direct \`eth0.1\`, \`-O2\` kernel & MIPS32r2 userspace) + Bare USB Core & Serial (\`kmod-usb2\`, \`kmod-usb-ohci\`, \`kmod-usb-acm\`, \`cp210x\`, \`ch341\`, \`ftdi\` for Pi Pico/MCU control) + LEDs & Reset Button + \`umdns\` + \`odhcp6c\` + \`apk\`
+          - **Profile:** Wired-Only 5-Port Hardware Gigabit Switch (\`RTL8367S\`, direct \`eth0.1\`, \`-O2\` kernel & MIPS32r2 userspace) + Bare USB Core & Serial (\`kmod-usb2\`, \`kmod-usb-ohci\`, \`kmod-usb-acm\`, \`cp210x\`, \`ch341\`, \`ftdi\` for Pi Pico/MCU control) + LEDs & Reset Button + \`wan-led-watch\` (\`orange:wan\` outage/degraded monitor) + \`umdns\` + \`odhcp6c\` + \`apk\`
           - **Stripped:** All Wi-Fi (\`mt76x2\`/\`rt2800\`/\`wpad\`), ZRAM & kernel swap, \`ksmbd\`/SFTP/USB storage/ext4, \`tc\` QoS/IFB, LuCI, firewall4, dnsmasq, odhcpd, PPPoE
           - **Packages:** \`${PKG_COUNT}\`
           - **Flash Budget (\`7,995,392\` B partition):** \`sysupgrade.bin\` is **\`${SYSUP_SIZE}\` B** (**\`${MARGIN_KIB}\` KiB** free JFFS2 \`/overlay\` headroom)
